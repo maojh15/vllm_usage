@@ -10,7 +10,7 @@ set -e
 # ==================== 配置 ====================
 MODEL="${MODEL:-"D:\hg_model\Qwen3.6-27B"}"
 HOST="${HOST:-0.0.0.0}"
-PORT="${PORT:-8015}"
+PORT="${PORT:-8000}"
 GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.8}"
 TENSOR_PARALLEL_SIZE="${TENSOR_PARALLEL_SIZE:-1}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-262144}"

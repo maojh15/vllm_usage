@@ -64,7 +64,7 @@ chmod +x start_vllm.sh
 #### 跨平台 Python 启动器
 
 ```bash
-python custom_server.py --model /path/to/your/model --port 8015
+python custom_server.py --model /path/to/your/model --port 8000 --served-model-name my-model
 ```
 
 > 所有启动方式均自动挂载 `--enable-prefix-caching`、`--enable-prompt-tokens-details`、`--enable-force-include-usage` 和中间件。
@@ -185,7 +185,7 @@ python test_tracking.py
 可通过环境变量覆盖测试地址：
 
 ```bash
-VLLM_BASE_URL=http://localhost:8015 ADMIN_BASE_URL=http://localhost:8080 python test_tracking.py
+VLLM_BASE_URL=http://localhost:8000 ADMIN_BASE_URL=http://localhost:8080 python test_tracking.py
 ```
 
 ## 项目结构

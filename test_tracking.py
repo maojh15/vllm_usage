@@ -9,7 +9,7 @@ import time
 
 import requests
 
-VLLM_BASE_URL = os.getenv("VLLM_BASE_URL", "http://localhost:8015")
+VLLM_BASE_URL = os.getenv("VLLM_BASE_URL", "http://localhost:8000")
 ADMIN_BASE_URL = os.getenv("ADMIN_BASE_URL", "http://localhost:8080")
 MODEL_NAME = os.getenv("VLLM_MODEL_NAME", "qwen3.6-27b")
 

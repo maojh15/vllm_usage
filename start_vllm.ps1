@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 # ==================== 配置 ====================
 $MODEL = "D:\hg_model\Qwen3.6-27B"
 $SERVER_HOST = "0.0.0.0"
-$PORT = 8015
+$PORT = 8000
 $GPU_MEMORY = 0.8
 $TP_SIZE = 1
 $MAX_LEN = 262144
