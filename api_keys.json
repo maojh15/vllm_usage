@@ -1,0 +1,14 @@
+{
+    "sk-user-001": {
+        "user_id": "user_001",
+        "display_name": "用户A - 研发团队"
+    },
+    "sk-user-002": {
+        "user_id": "user_002",
+        "display_name": "用户B - 数据分析"
+    },
+    "sk-user-003": {
+        "user_id": "user_003",
+        "display_name": "用户C - 产品经理"
+    }
+}
