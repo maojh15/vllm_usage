@@ -77,6 +77,8 @@ python -m vllm_token_tracker.admin_api --port 8080 --db data/token_usage/token_u
 
 打开浏览器访问 `http://localhost:8080/dashboard` 即可查看可视化面板。
 
+![Admin Dashboard](docs/screenshots/dashboard.png)
+
 ## 环境变量配置
 
 | 变量 | 默认值 | 说明 |
