@@ -1,0 +1,1066 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vLLM Usage Dashboard</title>
+  <style>
+    :root {
+      --bg: #f5f1e8;
+      --panel: rgba(255, 252, 245, 0.9);
+      --panel-strong: #fffdf8;
+      --text: #1e2430;
+      --muted: #667085;
+      --line: rgba(30, 36, 48, 0.12);
+      --accent: #0f766e;
+      --accent-2: #c2410c;
+      --danger: #b42318;
+      --shadow: 0 24px 60px rgba(30, 36, 48, 0.12);
+      --radius: 22px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(15, 118, 110, 0.14), transparent 32%),
+        radial-gradient(circle at top right, rgba(194, 65, 12, 0.14), transparent 30%),
+        linear-gradient(180deg, #f8f5ef 0%, #f1ece2 100%);
+      min-height: 100vh;
+    }
+
+    .shell {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 32px 20px 48px;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.3fr 0.7fr;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    .hero-card,
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+    }
+
+    .hero-card {
+      padding: 28px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-card::after {
+      content: "";
+      position: absolute;
+      inset: auto -30px -40px auto;
+      width: 180px;
+      height: 180px;
+      border-radius: 999px;
+      background: radial-gradient(circle, rgba(15, 118, 110, 0.18), transparent 70%);
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(15, 118, 110, 0.12);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 16px 0 10px;
+      font-size: clamp(30px, 5vw, 54px);
+      line-height: 0.95;
+      letter-spacing: -0.04em;
+    }
+
+    .sub {
+      margin: 0;
+      max-width: 720px;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1.7;
+    }
+
+    .hero-side {
+      display: grid;
+      gap: 18px;
+    }
+
+    .badge-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      padding: 20px;
+    }
+
+    .metric {
+      background: var(--panel-strong);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 18px;
+    }
+
+    .metric .label {
+      color: var(--muted);
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+
+    .metric .value {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+    }
+
+    .controls {
+      padding: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: end;
+    }
+
+    .field {
+      display: grid;
+      gap: 8px;
+      min-width: 140px;
+    }
+
+    .field.hidden {
+      display: none;
+    }
+
+    .field label {
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    input,
+    select,
+    button {
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      padding: 12px 14px;
+      font-size: 14px;
+      background: #fff;
+      color: var(--text);
+    }
+
+    button {
+      cursor: pointer;
+      background: linear-gradient(135deg, var(--accent), #155eef);
+      color: #fff;
+      font-weight: 700;
+      border: none;
+      box-shadow: 0 12px 24px rgba(21, 94, 239, 0.22);
+    }
+
+    button.secondary {
+      background: #fff;
+      color: var(--text);
+      border: 1px solid var(--line);
+      box-shadow: none;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    .panel {
+      padding: 20px;
+    }
+
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: -0.03em;
+    }
+
+    .hint {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .users {
+      display: grid;
+      gap: 12px;
+      max-height: 540px;
+      overflow: auto;
+      padding-right: 4px;
+    }
+
+    .user-card {
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--panel-strong);
+      padding: 16px;
+      cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .user-card:hover,
+    .user-card.active {
+      transform: translateY(-2px);
+      border-color: rgba(21, 94, 239, 0.28);
+      box-shadow: 0 16px 32px rgba(21, 94, 239, 0.12);
+    }
+
+    .user-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .user-id {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+    }
+
+    .user-total {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(15, 118, 110, 0.09);
+      color: #0b625c;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .stat-box {
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: var(--panel-strong);
+      padding: 16px;
+    }
+
+    .stat-box .big {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      margin-top: 8px;
+    }
+
+    .status {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      font-size: 14px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.74);
+    }
+
+    .status.error {
+      color: var(--danger);
+      border-color: rgba(180, 35, 24, 0.22);
+      background: rgba(180, 35, 24, 0.06);
+    }
+
+    .table-wrap {
+      overflow: auto;
+    }
+
+    .chart-panel {
+      margin-bottom: 18px;
+    }
+
+    .chart-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .chart-legend {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .legend-swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+    }
+
+    .chart-shell {
+      border-radius: 20px;
+      border: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(255,255,255,0.9), rgba(245,241,232,0.7));
+      padding: 16px;
+    }
+
+    .chart-canvas {
+      width: 100%;
+      height: 340px;
+      display: block;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th,
+    td {
+      text-align: left;
+      padding: 14px 12px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    tbody tr:hover {
+      background: rgba(15, 118, 110, 0.04);
+    }
+
+    .mono {
+      font-family: "Cascadia Code", "Consolas", monospace;
+      font-size: 12px;
+      word-break: break-all;
+    }
+
+    .preview {
+      max-width: 480px;
+      position: relative;
+    }
+
+    .preview-tooltip {
+      display: -webkit-box;
+      max-width: 420px;
+      overflow: hidden;
+      color: var(--muted);
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+      cursor: help;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      line-clamp: 2;
+    }
+
+    .preview-popover {
+      position: absolute;
+      left: 0;
+      top: calc(100% + 10px);
+      z-index: 20;
+      min-width: 320px;
+      max-width: min(720px, 70vw);
+      max-height: 320px;
+      overflow: auto;
+      padding: 14px 16px;
+      border-radius: 16px;
+      border: 1px solid rgba(21, 94, 239, 0.16);
+      background: rgba(255, 253, 248, 0.98);
+      box-shadow: 0 18px 36px rgba(30, 36, 48, 0.16);
+      color: var(--text);
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(6px);
+      transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+      pointer-events: none;
+    }
+
+    .preview:hover .preview-popover,
+    .preview:focus-within .preview-popover {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    .preview-popover-label {
+      display: block;
+      margin-bottom: 8px;
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    @media (max-width: 1080px) {
+      .hero,
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 720px) {
+      .badge-grid,
+      .stats-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .shell {
+        padding: 18px 14px 30px;
+      }
+
+      .hero-card,
+      .panel {
+        padding: 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <section class="hero">
+      <div class="hero-card">
+        <span class="eyebrow">Admin Console</span>
+        <h1>vLLM Usage Dashboard</h1>
+        <p class="sub">
+          查看 API key 用户的 token 用量、缓存命中、请求明细和最近数据库记录。
+          页面直接调用当前管理 API，不需要额外前端服务。
+        </p>
+      </div>
+      <div class="hero-side">
+        <div class="hero-card badge-grid">
+          <div class="metric">
+            <div class="label">活跃用户</div>
+            <div class="value" id="metric-users">-</div>
+          </div>
+          <div class="metric">
+            <div class="label">总请求数</div>
+            <div class="value" id="metric-requests">-</div>
+          </div>
+          <div class="metric">
+            <div class="label">总 Token</div>
+            <div class="value" id="metric-total">-</div>
+          </div>
+          <div class="metric">
+            <div class="label">缓存命中率</div>
+            <div class="value" id="metric-hit-rate">-</div>
+          </div>
+        </div>
+        <div class="hero-card controls">
+          <div class="field">
+            <label for="time-range">时间范围</label>
+            <select id="time-range">
+              <option value="today">今天</option>
+              <option value="yesterday">昨天</option>
+              <option value="last24h">近 24 小时</option>
+              <option value="7d" selected>近 7 天</option>
+              <option value="30d">近 30 天</option>
+              <option value="90d">近 90 天</option>
+              <option value="custom">自定义</option>
+            </select>
+          </div>
+          <div class="field hidden" id="start-time-field">
+            <label for="start-time">开始时间</label>
+            <input id="start-time" type="datetime-local">
+          </div>
+          <div class="field hidden" id="end-time-field">
+            <label for="end-time">结束时间</label>
+            <input id="end-time" type="datetime-local">
+          </div>
+          <div class="field">
+            <label for="record-limit">明细条数</label>
+            <select id="record-limit">
+              <option value="20">20</option>
+              <option value="50" selected>50</option>
+              <option value="100">100</option>
+              <option value="200">200</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="bucket">图表粒度</label>
+            <select id="bucket">
+              <option value="hour">按小时</option>
+              <option value="day" selected>按天</option>
+            </select>
+          </div>
+          <button id="refresh-btn">刷新数据</button>
+          <button class="secondary" id="export-btn">导出 CSV</button>
+          <button class="secondary" id="clear-btn">清空选中</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="layout">
+      <article class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">用户排行</h2>
+            <div class="hint">点击用户卡片查看更详细的统计与记录</div>
+          </div>
+        </div>
+        <div id="users" class="users"></div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">用户详情</h2>
+            <div class="hint" id="detail-hint">未选择用户时显示整体概览</div>
+          </div>
+        </div>
+        <div id="detail-stats" class="stats-grid"></div>
+        <div id="status" class="status">准备就绪，点击“刷新数据”加载最新统计。</div>
+      </article>
+    </section>
+
+    <section class="panel chart-panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">时间趋势</h2>
+          <div class="hint" id="chart-hint">按时间查看 token 用量与请求数量变化</div>
+        </div>
+      </div>
+      <div class="chart-meta">
+        <div class="chart-legend">
+          <span class="legend-item"><span class="legend-swatch" style="background:#155eef"></span>输入 Token</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#c2410c"></span>输出 Token</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#0f766e"></span>缓存 Token</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#475467"></span>请求数</span>
+        </div>
+        <div class="hint" id="chart-summary">等待加载图表数据</div>
+      </div>
+      <div class="chart-shell">
+        <canvas id="usage-chart" class="chart-canvas"></canvas>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">请求明细</h2>
+          <div class="hint" id="records-hint">默认展示最近记录</div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>用户</th>
+              <th>模型</th>
+              <th>输入</th>
+              <th>缓存</th>
+              <th>输出</th>
+              <th>总量</th>
+              <th>延迟</th>
+              <th>接口</th>
+              <th>请求预览</th>
+            </tr>
+          </thead>
+          <tbody id="records-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const state = {
+      selectedUserId: null,
+      overview: null,
+      records: [],
+      timeseries: [],
+    };
+
+    const usersEl = document.getElementById('users');
+    const recordsBodyEl = document.getElementById('records-body');
+    const detailStatsEl = document.getElementById('detail-stats');
+    const statusEl = document.getElementById('status');
+    const detailHintEl = document.getElementById('detail-hint');
+    const recordsHintEl = document.getElementById('records-hint');
+    const chartHintEl = document.getElementById('chart-hint');
+    const chartSummaryEl = document.getElementById('chart-summary');
+    const timeRangeEl = document.getElementById('time-range');
+    const startTimeFieldEl = document.getElementById('start-time-field');
+    const endTimeFieldEl = document.getElementById('end-time-field');
+    const startTimeEl = document.getElementById('start-time');
+    const endTimeEl = document.getElementById('end-time');
+    const recordLimitEl = document.getElementById('record-limit');
+    const bucketEl = document.getElementById('bucket');
+    const chartCanvasEl = document.getElementById('usage-chart');
+
+    function formatNumber(value) {
+      if (value === null || value === undefined) return '-';
+      return new Intl.NumberFormat('zh-CN').format(value);
+    }
+
+    function formatPercent(value) {
+      if (value === null || value === undefined) return '-';
+      return `${Number(value).toFixed(1)}%`;
+    }
+
+    function formatLatency(value) {
+      if (value === null || value === undefined) return '-';
+      return `${Math.round(value)} ms`;
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+    }
+
+    function formatBucketLabel(value) {
+      if (!value) return '-';
+      if (bucketEl.value === 'hour') {
+        return value.slice(5, 16).replace(' ', '\n');
+      }
+      return value.slice(5, 10);
+    }
+
+    function currentTimeRangeLabel() {
+      const value = timeRangeEl.value;
+      const labels = {
+        today: '今天',
+        yesterday: '昨天',
+        last24h: '近 24 小时',
+        '7d': '近 7 天',
+        '30d': '近 30 天',
+        '90d': '近 90 天',
+        custom: '自定义时间段',
+      };
+      if (value !== 'custom') {
+        return labels[value] || value;
+      }
+      return `${startTimeEl.value || '-'} 到 ${endTimeEl.value || '-'}`;
+    }
+
+    function getDaysForRange(rangeName) {
+      const mapping = {
+        today: 1,
+        yesterday: 1,
+        last24h: 1,
+        '7d': 7,
+        '30d': 30,
+        '90d': 90,
+        custom: 7,
+      };
+      return mapping[rangeName] || 7;
+    }
+
+    function buildFilterParams(extra = {}) {
+      const params = new URLSearchParams(extra);
+      params.set('days', String(getDaysForRange(timeRangeEl.value)));
+      if (timeRangeEl.value === 'custom') {
+        if (startTimeEl.value) {
+          params.set('start_time', startTimeEl.value);
+        }
+        if (endTimeEl.value) {
+          params.set('end_time', endTimeEl.value);
+        }
+      } else {
+        params.set('range', timeRangeEl.value);
+      }
+      if (state.selectedUserId) {
+        params.set('user_id', state.selectedUserId);
+      }
+      return params;
+    }
+
+    function syncCustomTimeFields() {
+      const isCustom = timeRangeEl.value === 'custom';
+      startTimeFieldEl.classList.toggle('hidden', !isCustom);
+      endTimeFieldEl.classList.toggle('hidden', !isCustom);
+    }
+
+    function setStatus(message, kind = '') {
+      statusEl.textContent = message;
+      statusEl.className = kind ? `status ${kind}` : 'status';
+    }
+
+    async function fetchJson(url) {
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(`${response.status} ${response.statusText}`);
+      }
+      return response.json();
+    }
+
+    function updateTopMetrics(overview) {
+      const users = overview.users || [];
+      const totalRequests = users.reduce((sum, item) => sum + item.request_count, 0);
+      const totalTokens = users.reduce((sum, item) => sum + item.total_tokens, 0);
+      const totalPrompt = users.reduce((sum, item) => sum + item.total_prompt_tokens, 0);
+      const totalCached = users.reduce((sum, item) => sum + item.total_cached_tokens, 0);
+      const cacheHitRate = totalPrompt > 0 ? (totalCached / totalPrompt) * 100 : 0;
+
+      document.getElementById('metric-users').textContent = formatNumber(users.length);
+      document.getElementById('metric-requests').textContent = formatNumber(totalRequests);
+      document.getElementById('metric-total').textContent = formatNumber(totalTokens);
+      document.getElementById('metric-hit-rate').textContent = formatPercent(cacheHitRate);
+    }
+
+    function renderUsers() {
+      const users = (state.overview && state.overview.users) || [];
+      if (!users.length) {
+        usersEl.innerHTML = '<div class="status">当前没有可展示的使用记录。</div>';
+        return;
+      }
+
+      usersEl.innerHTML = users.map((user) => `
+        <article class="user-card ${state.selectedUserId === user.user_id ? 'active' : ''}" data-user-id="${user.user_id}">
+          <div class="user-top">
+            <div class="user-id">${user.user_id}</div>
+            <div class="user-total">${formatNumber(user.total_tokens)} tokens</div>
+          </div>
+          <div class="chips">
+            <span class="chip">请求 ${formatNumber(user.request_count)}</span>
+            <span class="chip">输入 ${formatNumber(user.total_prompt_tokens)}</span>
+            <span class="chip">输出 ${formatNumber(user.total_completion_tokens)}</span>
+            <span class="chip">缓存 ${formatNumber(user.total_cached_tokens)}</span>
+            <span class="chip">命中率 ${formatPercent(user.cache_hit_rate)}</span>
+          </div>
+        </article>
+      `).join('');
+
+      for (const card of usersEl.querySelectorAll('.user-card')) {
+        card.addEventListener('click', () => {
+          state.selectedUserId = card.dataset.userId;
+          refreshDetail();
+        });
+      }
+    }
+
+    function renderDetail(userStats) {
+      if (!userStats) {
+        detailHintEl.textContent = '未选择用户时显示整体概览';
+        detailStatsEl.innerHTML = `
+          <div class="stat-box"><div class="hint">当前筛选</div><div class="big">全部用户</div></div>
+          <div class="stat-box"><div class="hint">时间范围</div><div class="big">${currentTimeRangeLabel()}</div></div>
+        `;
+        return;
+      }
+
+      detailHintEl.textContent = `当前用户: ${userStats.user_id}`;
+      detailStatsEl.innerHTML = `
+        <div class="stat-box"><div class="hint">请求数</div><div class="big">${formatNumber(userStats.request_count)}</div></div>
+        <div class="stat-box"><div class="hint">输入 Token</div><div class="big">${formatNumber(userStats.total_prompt_tokens)}</div></div>
+        <div class="stat-box"><div class="hint">输出 Token</div><div class="big">${formatNumber(userStats.total_completion_tokens)}</div></div>
+        <div class="stat-box"><div class="hint">缓存命中</div><div class="big">${formatNumber(userStats.total_cached_tokens)}</div></div>
+        <div class="stat-box"><div class="hint">实际计算</div><div class="big">${formatNumber(userStats.total_computed_tokens)}</div></div>
+        <div class="stat-box"><div class="hint">平均延迟</div><div class="big">${formatLatency(userStats.avg_latency_ms)}</div></div>
+      `;
+    }
+
+    function renderRecords() {
+      if (!state.records.length) {
+        recordsBodyEl.innerHTML = `
+          <tr>
+            <td colspan="10">
+              <div class="status">当前筛选下没有记录。</div>
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      recordsBodyEl.innerHTML = state.records.map((record) => `
+        <tr>
+          <td>${record.created_at || '-'}</td>
+          <td><strong>${record.user_id}</strong></td>
+          <td>${record.model || '-'}</td>
+          <td>${formatNumber(record.prompt_tokens)}</td>
+          <td>${formatNumber(record.cached_tokens)}</td>
+          <td>${formatNumber(record.completion_tokens)}</td>
+          <td>${formatNumber(record.total_tokens)}</td>
+          <td>${formatLatency(record.latency_ms)}</td>
+          <td class="mono">${record.endpoint || '-'}</td>
+          <td class="preview">
+            <span class="preview-tooltip" tabindex="0">${escapeHtml(record.prompt_preview || '')}</span>
+            <div class="preview-popover">
+              <span class="preview-popover-label">完整请求预览</span>
+              ${escapeHtml(record.prompt_preview || '') || '-'}
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function resizeCanvas(canvas) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, width: rect.width, height: rect.height };
+    }
+
+    function drawWrappedLabel(ctx, text, x, y) {
+      const parts = String(text).split('\n');
+      parts.forEach((part, index) => {
+        ctx.fillText(part, x, y + index * 12);
+      });
+    }
+
+    function renderTimeseries() {
+      const points = state.timeseries || [];
+      const { ctx, width, height } = resizeCanvas(chartCanvasEl);
+      ctx.clearRect(0, 0, width, height);
+
+      if (!points.length) {
+        ctx.fillStyle = '#667085';
+        ctx.font = '14px Segoe UI';
+        ctx.fillText('当前筛选下没有时间序列数据。', 24, 36);
+        chartSummaryEl.textContent = '当前筛选下没有图表数据';
+        return;
+      }
+
+      const padding = { top: 24, right: 60, bottom: 54, left: 56 };
+      const chartWidth = width - padding.left - padding.right;
+      const chartHeight = height - padding.top - padding.bottom;
+      const maxTokenValue = Math.max(
+        ...points.map((point) => Math.max(
+          point.total_prompt_tokens,
+          point.total_completion_tokens,
+          point.total_cached_tokens,
+          point.total_tokens
+        )),
+        1
+      );
+      const maxRequestValue = Math.max(...points.map((point) => point.request_count), 1);
+      const stepX = points.length > 1 ? chartWidth / (points.length - 1) : chartWidth;
+
+      ctx.strokeStyle = 'rgba(30, 36, 48, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padding.left, padding.top);
+      ctx.lineTo(padding.left, padding.top + chartHeight);
+      ctx.lineTo(padding.left + chartWidth, padding.top + chartHeight);
+      ctx.stroke();
+
+      ctx.font = '12px Segoe UI';
+      ctx.fillStyle = '#667085';
+      const gridLines = 4;
+      for (let index = 0; index <= gridLines; index += 1) {
+        const ratio = index / gridLines;
+        const y = padding.top + chartHeight - ratio * chartHeight;
+        const tokenValue = Math.round(maxTokenValue * ratio);
+        ctx.strokeStyle = 'rgba(30, 36, 48, 0.08)';
+        ctx.beginPath();
+        ctx.moveTo(padding.left, y);
+        ctx.lineTo(padding.left + chartWidth, y);
+        ctx.stroke();
+        ctx.fillText(formatNumber(tokenValue), 8, y + 4);
+      }
+
+      ctx.textAlign = 'right';
+      for (let index = 0; index <= gridLines; index += 1) {
+        const ratio = index / gridLines;
+        const y = padding.top + chartHeight - ratio * chartHeight;
+        const requestValue = Math.round(maxRequestValue * ratio);
+        ctx.fillText(String(requestValue), width - 8, y + 4);
+      }
+      ctx.textAlign = 'center';
+
+      const series = [
+        { key: 'total_prompt_tokens', color: '#155eef' },
+        { key: 'total_completion_tokens', color: '#c2410c' },
+        { key: 'total_cached_tokens', color: '#0f766e' },
+      ];
+
+      for (const item of series) {
+        ctx.strokeStyle = item.color;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        points.forEach((point, index) => {
+          const x = padding.left + (points.length > 1 ? stepX * index : chartWidth / 2);
+          const y = padding.top + chartHeight - (point[item.key] / maxTokenValue) * chartHeight;
+          if (index === 0) {
+            ctx.moveTo(x, y);
+          } else {
+            ctx.lineTo(x, y);
+          }
+        });
+        ctx.stroke();
+      }
+
+      const barWidth = Math.max(8, Math.min(22, chartWidth / Math.max(points.length * 1.8, 1)));
+      ctx.fillStyle = 'rgba(71, 84, 103, 0.32)';
+      points.forEach((point, index) => {
+        const x = padding.left + (points.length > 1 ? stepX * index : chartWidth / 2);
+        const barHeight = (point.request_count / maxRequestValue) * chartHeight;
+        const y = padding.top + chartHeight - barHeight;
+        ctx.fillRect(x - barWidth / 2, y, barWidth, barHeight);
+      });
+
+      ctx.fillStyle = '#667085';
+      const labelStep = points.length > 24 ? Math.ceil(points.length / 8) : Math.ceil(points.length / 12) || 1;
+      points.forEach((point, index) => {
+        if (index % labelStep !== 0 && index !== points.length - 1) {
+          return;
+        }
+        const x = padding.left + (points.length > 1 ? stepX * index : chartWidth / 2);
+        drawWrappedLabel(ctx, formatBucketLabel(point.bucket), x, height - 24);
+      });
+
+      const totalTokens = points.reduce((sum, point) => sum + point.total_tokens, 0);
+      const totalRequests = points.reduce((sum, point) => sum + point.request_count, 0);
+      chartSummaryEl.textContent = `${state.selectedUserId ? `用户 ${state.selectedUserId}` : '全部用户'} · ${currentTimeRangeLabel()} · ${bucketEl.value === 'hour' ? '按小时' : '按天'} · ${formatNumber(totalRequests)} 次请求 · ${formatNumber(totalTokens)} tokens`;
+      chartHintEl.textContent = state.selectedUserId
+        ? `当前展示用户 ${state.selectedUserId} 的时间趋势`
+        : '当前展示全部用户的时间趋势';
+    }
+
+    async function loadOverview() {
+      const params = buildFilterParams();
+      if (state.selectedUserId) {
+        params.delete('user_id');
+      }
+      state.overview = await fetchJson(`/api/stats/overview?${params.toString()}`);
+      updateTopMetrics(state.overview);
+      renderUsers();
+    }
+
+    async function loadTimeseries() {
+      const params = buildFilterParams({ bucket: bucketEl.value });
+      const data = await fetchJson(`/api/stats/timeseries?${params.toString()}`);
+      state.timeseries = data.points || [];
+      renderTimeseries();
+    }
+
+    async function loadRecords() {
+      const params = buildFilterParams({
+        limit: recordLimitEl.value,
+      });
+      if (state.selectedUserId) {
+        recordsHintEl.textContent = `展示用户 ${state.selectedUserId} 在 ${currentTimeRangeLabel()} 的最近 ${recordLimitEl.value} 条记录`;
+      } else {
+        recordsHintEl.textContent = `展示所有用户在 ${currentTimeRangeLabel()} 的最近 ${recordLimitEl.value} 条记录`;
+      }
+      const data = await fetchJson(`/api/records?${params.toString()}`);
+      state.records = data.records || [];
+      renderRecords();
+    }
+
+    async function loadUserStats() {
+      if (!state.selectedUserId) {
+        renderDetail(null);
+        return;
+      }
+      const params = buildFilterParams();
+      const userStats = await fetchJson(`/api/users/${encodeURIComponent(state.selectedUserId)}/stats?${params.toString()}`);
+      renderDetail(userStats);
+    }
+
+    function exportCsv() {
+      const params = buildFilterParams();
+      const url = `/api/export.csv?${params.toString()}`;
+      window.open(url, '_blank', 'noopener');
+    }
+
+    async function refreshDetail() {
+      setStatus('正在加载数据...');
+      try {
+        renderUsers();
+        await loadUserStats();
+        await loadTimeseries();
+        await loadRecords();
+        setStatus('数据已刷新。');
+      } catch (error) {
+        setStatus(`加载失败: ${error.message}`, 'error');
+      }
+    }
+
+    async function refreshAll() {
+      setStatus('正在加载数据...');
+      try {
+        await loadOverview();
+        await loadUserStats();
+        await loadTimeseries();
+        await loadRecords();
+        setStatus('数据已刷新。');
+      } catch (error) {
+        setStatus(`加载失败: ${error.message}`, 'error');
+      }
+    }
+
+    document.getElementById('refresh-btn').addEventListener('click', refreshAll);
+    document.getElementById('export-btn').addEventListener('click', exportCsv);
+    document.getElementById('clear-btn').addEventListener('click', async () => {
+      state.selectedUserId = null;
+      await refreshAll();
+    });
+    timeRangeEl.addEventListener('change', () => {
+      syncCustomTimeFields();
+      refreshAll();
+    });
+    startTimeEl.addEventListener('change', refreshDetail);
+    endTimeEl.addEventListener('change', refreshDetail);
+    bucketEl.addEventListener('change', refreshDetail);
+    recordLimitEl.addEventListener('change', refreshDetail);
+    window.addEventListener('resize', renderTimeseries);
+
+    syncCustomTimeFields();
+    refreshAll();
+  </script>
+</body>
+</html>

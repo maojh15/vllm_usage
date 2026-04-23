@@ -1,23 +1,22 @@
 """
-Token 使用量管理 API
-
-提供 RESTful API 查询 token 使用量统计，可独立部署或集成到 vLLM 服务中。
-
-启动方式:
-  python admin_api.py --port 8080 --db token_usage.db
+Admin API for token usage reporting.
 """
 
 import argparse
+import csv
+import io
+import sys
+from pathlib import Path
+from typing import Optional
+
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
-from typing import Optional
 
-from .middleware import get_db, TokenUsageDB, print_usage_report
+from .middleware import DEFAULT_DB_PATH, TokenUsageDB, get_db, print_usage_report
 
-
-# ==================== API 响应模型 ====================
 
 class UserUsageStats(BaseModel):
     user_id: str
@@ -61,17 +60,40 @@ class AllUsersStats(BaseModel):
     cache_hit_rate: float
 
 
-# ==================== FastAPI 应用 ====================
+class TimeseriesPoint(BaseModel):
+    bucket: str
+    request_count: int
+    total_prompt_tokens: int
+    total_completion_tokens: int
+    total_tokens: int
+    total_cached_tokens: int
+    total_computed_tokens: int
+    cache_hit_rate: float
 
-def create_admin_app(db_path: str = "token_usage.db") -> FastAPI:
-    """创建管理 API 应用"""
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+DASHBOARD_HTML = STATIC_DIR / "admin_dashboard.html"
+
+
+def build_time_filters(
+    range_name: Optional[str],
+    start_time: Optional[str],
+    end_time: Optional[str],
+) -> dict[str, Optional[str]]:
+    return {
+        "range_name": range_name,
+        "start_time": start_time,
+        "end_time": end_time,
+    }
+
+
+def create_admin_app(db_path: str = DEFAULT_DB_PATH) -> FastAPI:
     app = FastAPI(
         title="vLLM Token Usage Admin API",
-        description="vLLM 服务端 Token 使用量管理与查询 API",
-        version="1.0.0",
+        description="Query token usage grouped by API-key user.",
+        version="2.0.0",
     )
 
-    # CORS
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -82,36 +104,78 @@ def create_admin_app(db_path: str = "token_usage.db") -> FastAPI:
 
     db: TokenUsageDB = get_db(db_path)
 
-    # ==================== 接口 ====================
+    @app.get("/", include_in_schema=False)
+    async def root():
+        return RedirectResponse(url="/dashboard")
+
+    @app.get("/dashboard", include_in_schema=False)
+    async def dashboard():
+        return FileResponse(DASHBOARD_HTML)
 
     @app.get("/api/health")
     async def health_check():
-        """健康检查"""
         return {"status": "ok", "db_path": db_path}
 
     @app.get("/api/stats/overview")
-    async def get_overview(days: int = Query(7, ge=1, le=365)):
-        """
-        获取所有用户的 token 使用概览
-        """
-        stats_list = db.get_all_users_stats(days)
+    async def get_overview(
+        days: int = Query(7, ge=1, le=365),
+        range_name: Optional[str] = Query(None, alias="range"),
+        start_time: Optional[str] = Query(None),
+        end_time: Optional[str] = Query(None),
+    ):
+        stats = db.get_all_users_stats(
+            days,
+            **build_time_filters(range_name, start_time, end_time),
+        )
         return {
             "period_days": days,
-            "user_count": len(stats_list),
-            "users": [AllUsersStats(**s) for s in stats_list],
+            "range": range_name,
+            "start_time": start_time,
+            "end_time": end_time,
+            "user_count": len(stats),
+            "users": [AllUsersStats(**item) for item in stats],
+        }
+
+    @app.get("/api/stats/timeseries")
+    async def get_timeseries(
+        days: int = Query(7, ge=1, le=365),
+        bucket: str = Query("day", pattern="^(hour|day)$"),
+        user_id: Optional[str] = Query(None),
+        range_name: Optional[str] = Query(None, alias="range"),
+        start_time: Optional[str] = Query(None),
+        end_time: Optional[str] = Query(None),
+    ):
+        points = db.get_usage_timeseries(
+            days=days,
+            bucket=bucket,
+            user_id=user_id,
+            **build_time_filters(range_name, start_time, end_time),
+        )
+        return {
+            "period_days": days,
+            "bucket": bucket,
+            "user_id": user_id,
+            "range": range_name,
+            "start_time": start_time,
+            "end_time": end_time,
+            "points": [TimeseriesPoint(**point) for point in points],
         }
 
     @app.get("/api/users/{user_id}/stats")
-    async def get_user_stats(user_id: str, days: int = Query(7, ge=1, le=365)):
-        """
-        获取指定用户的 token 使用统计
-        
-        - **user_id**: 用户 ID
-        - **days**: 统计天数（默认 7 天）
-        """
-        stats = db.get_user_usage_stats(user_id, days)
-        if not stats or stats["request_count"] == 0:
-            raise HTTPException(status_code=404, detail=f"User {user_id} not found or no data")
+    async def get_user_stats(
+        user_id: str,
+        days: int = Query(7, ge=1, le=365),
+        range_name: Optional[str] = Query(None, alias="range"),
+        start_time: Optional[str] = Query(None),
+        end_time: Optional[str] = Query(None),
+    ):
+        stats = db.get_user_usage_stats(
+            user_id,
+            days,
+            **build_time_filters(range_name, start_time, end_time),
+        )
+        if stats["request_count"] == 0:
+            raise HTTPException(status_code=404, detail="User not found or no data.")
         return UserUsageStats(**stats)
 
     @app.get("/api/users/{user_id}/records")
@@ -119,65 +183,132 @@ def create_admin_app(db_path: str = "token_usage.db") -> FastAPI:
         user_id: str,
         limit: int = Query(50, ge=1, le=500),
         offset: int = Query(0, ge=0),
+        days: int = Query(7, ge=1, le=365),
+        range_name: Optional[str] = Query(None, alias="range"),
+        start_time: Optional[str] = Query(None),
+        end_time: Optional[str] = Query(None),
     ):
-        """
-        获取指定用户的 token 使用明细记录
-        
-        - **user_id**: 用户 ID
-        - **limit**: 返回条数（默认 50）
-        - **offset**: 偏移量
-        """
-        records = db.get_usage_records(user_id, limit, offset)
+        records = db.get_usage_records(
+            user_id=user_id,
+            limit=limit,
+            offset=offset,
+            days=days,
+            **build_time_filters(range_name, start_time, end_time),
+        )
         return {
             "user_id": user_id,
             "total_records": len(records),
-            "records": [UsageRecord(**r) for r in records],
+            "records": [UsageRecord(**record) for record in records],
         }
 
     @app.get("/api/records")
     async def get_all_records(
+        user_id: Optional[str] = Query(None),
         limit: int = Query(100, ge=1, le=1000),
         offset: int = Query(0, ge=0),
+        days: int = Query(7, ge=1, le=365),
+        range_name: Optional[str] = Query(None, alias="range"),
+        start_time: Optional[str] = Query(None),
+        end_time: Optional[str] = Query(None),
     ):
-        """
-        获取所有用户的 token 使用明细记录（最近）
-        """
-        records = db.get_usage_records(limit=limit, offset=offset)
+        records = db.get_usage_records(
+            user_id=user_id,
+            limit=limit,
+            offset=offset,
+            days=days,
+            **build_time_filters(range_name, start_time, end_time),
+        )
         return {
+            "user_id": user_id,
             "total_records": len(records),
-            "records": [UsageRecord(**r) for r in records],
+            "records": [UsageRecord(**record) for record in records],
         }
 
+    @app.get("/api/export.csv")
+    async def export_csv(
+        user_id: Optional[str] = Query(None),
+        days: int = Query(7, ge=1, le=365),
+        range_name: Optional[str] = Query(None, alias="range"),
+        start_time: Optional[str] = Query(None),
+        end_time: Optional[str] = Query(None),
+    ):
+        records = db.get_usage_records(
+            user_id=user_id,
+            limit=100000,
+            offset=0,
+            days=days,
+            **build_time_filters(range_name, start_time, end_time),
+        )
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow([
+            "id",
+            "created_at",
+            "user_id",
+            "request_id",
+            "model",
+            "endpoint",
+            "prompt_tokens",
+            "cached_tokens",
+            "computed_tokens",
+            "completion_tokens",
+            "total_tokens",
+            "latency_ms",
+            "status_code",
+            "prompt_preview",
+            "response_preview",
+        ])
+        for record in records:
+            writer.writerow([
+                record.get("id"),
+                record.get("created_at"),
+                record.get("user_id"),
+                record.get("request_id"),
+                record.get("model"),
+                record.get("endpoint"),
+                record.get("prompt_tokens"),
+                record.get("cached_tokens"),
+                record.get("computed_tokens"),
+                record.get("completion_tokens"),
+                record.get("total_tokens"),
+                record.get("latency_ms"),
+                record.get("status_code"),
+                record.get("prompt_preview"),
+                record.get("response_preview"),
+            ])
+        filename = "usage_export.csv" if not user_id else f"usage_export_{user_id}.csv"
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
     @app.get("/api/report")
-    async def get_report(days: int = Query(7, ge=1, le=365)):
-        """
-        获取格式化的 token 使用报告（纯文本）
-        """
-        import io
-        import sys
+    async def get_report(
+        days: int = Query(7, ge=1, le=365),
+        range_name: Optional[str] = Query(None, alias="range"),
+        start_time: Optional[str] = Query(None),
+        end_time: Optional[str] = Query(None),
+    ):
         old_stdout = sys.stdout
-        sys.stdout = buffer = io.StringIO()
-        print_usage_report(db, days)
-        sys.stdout = old_stdout
+        try:
+            sys.stdout = buffer = io.StringIO()
+            print_usage_report(db, days)
+        finally:
+            sys.stdout = old_stdout
         return {"report": buffer.getvalue()}
 
     return app
 
 
-# ==================== CLI 入口 ====================
-
 def main():
     parser = argparse.ArgumentParser(description="vLLM Token Usage Admin API")
-    parser.add_argument("--host", default="0.0.0.0", help="Host to bind to")
-    parser.add_argument("--port", type=int, default=8080, help="Port to bind to")
-    parser.add_argument("--db", default="token_usage.db", help="SQLite database path")
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--db", default=DEFAULT_DB_PATH)
     args = parser.parse_args()
 
     app = create_admin_app(args.db)
-    print(f"🚀 Admin API starting at http://{args.host}:{args.port}")
-    print(f"📊 Database: {args.db}")
-    print(f"📖 API Docs: http://{args.host}:{args.port}/docs")
-
     uvicorn.run(app, host=args.host, port=args.port)
 
 
